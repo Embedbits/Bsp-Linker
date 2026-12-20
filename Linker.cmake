@@ -1,17 +1,3 @@
-#============================ Build configuration =============================#
-
-# Configure core type
-set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${MCPU_CORTEX_M7}")
-set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${MCPU_CORTEX_M7}")
-
-# Configure Floating-Point unit
-set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${MFPU_FPV5_D16}")
-set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${MFPU_FPV5_D16}")
-
-# Configure FPU
-set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${MFLOAT_ABI_HARDWARE}")
-set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${MFLOAT_ABI_HARDWARE}")
-
 #============================== Constant values ===============================#
 
 # Include current directory for provide headers include
@@ -50,11 +36,61 @@ string(REGEX MATCH "STM32.([0-9A-Z][0-9A-Z][0-9A-Z])" _ ${TARGET_MCU_FULL_NAME})
 set(MCU_ID "${CMAKE_MATCH_1}")
 message(STATUS "MCU_ID: ${MCU_ID}")
 
+#============================ Build configuration =============================#
+
+# Cores of the MCU - every core of a dual-core line has its own project, the
+# project selects its core by TARGET_CORE (empty - Cortex-M7). LINKER_CORE
+# confirms the core of the build to the platform.
+if(MCU_ID IN_LIST LINKER_H7_DUAL_CORE)
+    set(LINKER_CORES "CM7" "CM4")
+else()
+    set(LINKER_CORES "CM7")
+endif()
+
+if("${TARGET_CORE}" STREQUAL "")
+    set(LINKER_CORE "CM7")
+elseif(TARGET_CORE IN_LIST LINKER_CORES)
+    set(LINKER_CORE "${TARGET_CORE}")
+else()
+    message(FATAL_ERROR "TARGET_CORE ${TARGET_CORE} is not a core of ${TARGET_MCU_FULL_NAME} (cores: ${LINKER_CORES}).")
+endif()
+
+# Cores running on the MCU (TARGET_CORES of the project, e.g. CM7;CM4) have to be
+# cores of the device
+foreach(LINKER_RUNNING_CORE IN LISTS TARGET_CORES)
+    if(NOT LINKER_RUNNING_CORE IN_LIST LINKER_CORES)
+        message(FATAL_ERROR "TARGET_CORES: ${LINKER_RUNNING_CORE} is not a core of ${TARGET_MCU_FULL_NAME} (cores: ${LINKER_CORES}).")
+    endif()
+endforeach()
+
+message(STATUS "Core of the build: ${LINKER_CORE}")
+
+# Core type and Floating-Point unit of the core
+if(LINKER_CORE STREQUAL "CM4")
+    set(LINKER_MCPU    "${MCPU_CORTEX_M4}")
+    set(LINKER_MFPU    "${MFPU_FPV4_SP_D16}")
+else()
+    set(LINKER_MCPU    "${MCPU_CORTEX_M7}")
+    set(LINKER_MFPU    "${MFPU_FPV5_D16}")
+endif()
+
+# Configure core type
+set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${LINKER_MCPU}")
+set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${LINKER_MCPU}")
+
+# Configure Floating-Point unit
+set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${LINKER_MFPU}")
+set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${LINKER_MFPU}")
+
+# Configure FPU
+set(CMAKE_C_FLAGS      "${CMAKE_C_FLAGS} ${MFLOAT_ABI_HARDWARE}")
+set(CMAKE_CXX_FLAGS    "${CMAKE_CXX_FLAGS} ${MFLOAT_ABI_HARDWARE}")
+
 # Dual-core lines - the CMSIS device header (stm32h7xx.h) stops with an #error
 # unless the core is selected, so every source (Ral, Mcal, tests) is compiled
-# for the Cortex-M7 core, which runs the firmware
+# for the core of the project (CORE_CM7 / CORE_CM4)
 if(MCU_ID IN_LIST LINKER_H7_DUAL_CORE)
-    add_compile_definitions(CORE_CM7)
+    add_compile_definitions(CORE_${LINKER_CORE})
 endif()
 
 # Extraction of FLASH identification.
@@ -262,6 +298,40 @@ if(USER_DATA_SIZE GREATER 0)
 
 endif()
 
+
+# Origins of the memories and region of the section .ram_d2 - the same for the
+# default build (no TARGET_CORE) and the single-core lines. Projects of the cores
+# of a dual-core line (decided 2026-10-31): Cortex-M7 - FLASH bank 1, RAM = AXI
+# SRAM, DTCM, section .ram_d2 in SRAM3 (0x30040000, 32K) when the Cortex-M4 runs
+# too (CM4 in TARGET_CORES), the whole D2 SRAM otherwise; Cortex-M4 - FLASH bank
+# 2 (0x08100000, boot address BOOT_CM4_ADD0), RAM = SRAM1 + SRAM2 (0x30000000,
+# 256K), no TCM (private memory of the Cortex-M7), RAM_D2 is the RAM of the core
+# (section .ram_d2 placed into RAM).
+set(RAM_ORIGIN           "0x24000000")
+set(RAM_D2_ORIGIN        "0x30000000")
+set(FLASH_ORIGIN         "0x08000000")
+set(LINKER_RAM_D2_REGION "RAM_D2")
+
+if(LINKER_CORE STREQUAL "CM4")
+
+    set(RAM_ORIGIN           "0x30000000")
+    set(RAM_SIZE             "256K")
+    set(DTCMRAM_SIZE         "0")
+    set(ITCMRAM_SIZE         "0")
+    set(RAM_D2_SIZE          "256K")
+    set(FLASH_ORIGIN         "0x08100000")
+    set(LINKER_RAM_D2_REGION "RAM")
+
+elseif((MCU_ID IN_LIST LINKER_H7_DUAL_CORE) AND
+       ("CM4" IN_LIST TARGET_CORES)             )
+
+    set(RAM_D2_ORIGIN        "0x30040000")
+    set(RAM_D2_SIZE          "32K")
+
+endif()
+
+message(STATUS "Memory of the core ${LINKER_CORE}: RAM ${RAM_ORIGIN} ${RAM_SIZE}, RAM_D2 ${RAM_D2_ORIGIN} ${RAM_D2_SIZE}, "
+               "FLASH ${FLASH_ORIGIN} ${FLASH_SIZE}")
 
 set(LINKER_TEMPLATE "${CMAKE_CURRENT_LIST_DIR}/${LINKER_FILE_NAME}.in")
 set(LINKER_SCRIPT   "${CMAKE_CURRENT_BINARY_DIR}/${LINKER_FILE_NAME}")

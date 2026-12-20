@@ -35,16 +35,18 @@ ENTRY(StartUp_Handler)
  * RAM_D2 is the AHB SRAM of D2 / CD domain, RAM_D3 the SRAM of D3 / SRD domain
  * (the only RAM accessible by BDMA). FLASH is bank 1, FLASH2 is bank 2 when the
  * banks are not contiguous (1M dual-bank devices), dual-core devices use bank 1
- * only. */
+ * only. Project of the Cortex-M4 of a dual-core device (TARGET_CORE CM4): FLASH
+ * is bank 2, RAM is SRAM1 + SRAM2 of D2 domain (also RAM_D2, section .ram_d2 in
+ * RAM), no TCM; project of the Cortex-M7 (TARGET_CORE CM7): RAM_D2 is SRAM3. */
 MEMORY
 {
-  RAM      (xrw) : ORIGIN = 0x24000000,                    LENGTH = @RAM_SIZE@
+  RAM      (xrw) : ORIGIN = @RAM_ORIGIN@,                  LENGTH = @RAM_SIZE@
   DTCMRAM  (xrw) : ORIGIN = 0x20000000,                    LENGTH = @DTCMRAM_SIZE@
   ITCMRAM  (xrw) : ORIGIN = 0x00000000,                    LENGTH = @ITCMRAM_SIZE@
-  RAM_D2   (xrw) : ORIGIN = 0x30000000,                    LENGTH = @RAM_D2_SIZE@
+  RAM_D2   (xrw) : ORIGIN = @RAM_D2_ORIGIN@,               LENGTH = @RAM_D2_SIZE@
   RAM_D3   (xrw) : ORIGIN = 0x38000000,                    LENGTH = @RAM_D3_SIZE@
   BKPSRAM   (rw) : ORIGIN = 0x38800000,                    LENGTH = @BKPSRAM_SIZE@
-  FLASH     (rx) : ORIGIN = 0x08000000,                    LENGTH = @FLASH_SIZE@ - @USER_DATA_SIZE@
+  FLASH     (rx) : ORIGIN = @FLASH_ORIGIN@,                LENGTH = @FLASH_SIZE@ - @USER_DATA_SIZE@
   USER_DATA (rx) : ORIGIN = ORIGIN(FLASH) + LENGTH(FLASH), LENGTH = @USER_DATA_SIZE@
   FLASH2    (rx) : ORIGIN = 0x08100000,                    LENGTH = @FLASH2_SIZE@
 }
@@ -80,6 +82,10 @@ _flash_end    = ORIGIN(FLASH) + LENGTH(FLASH);
 _flash2_start  = ORIGIN(FLASH2);
 _flash2_length = LENGTH(FLASH2);
 _flash2_end    = ORIGIN(FLASH2) + LENGTH(FLASH2);
+
+_user_data_start  = ORIGIN(USER_DATA);
+_user_data_length = LENGTH(USER_DATA);
+_user_data_end    = ORIGIN(USER_DATA) + LENGTH(USER_DATA);
 
 
 /* Highest address of the user mode stack */
@@ -290,7 +296,7 @@ SECTIONS
     *(.ram_d2*)
     . = ALIGN(4);
     _eram_d2 = .;
-  } >RAM_D2
+  } >@LINKER_RAM_D2_REGION@
 
 
   /* Data placed into the SRAM of D3 / SRD domain - the only RAM accessible by

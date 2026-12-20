@@ -41,6 +41,20 @@ FLASH starts at `0x08000000`:
 - Dual-core devices (STM32H745, H747, H755, H757) - firmware of the Cortex-M7 core is placed into bank 1 only, bank 2 (`0x08100000`) is the boot area of the Cortex-M4 core
 - Other devices use the whole FLASH as one region
 
+### Projects of the cores of a dual-core device
+
+Every core of STM32H745 / H747 / H755 / H757 has its own project, the project selects its core by `TARGET_CORE` (`CM7`, `CM4`). Without `TARGET_CORE` the Cortex-M7 layout above is used unchanged.
+
+| Region | Project of the Cortex-M7 (`TARGET_CORE` CM7) | Project of the Cortex-M4 (`TARGET_CORE` CM4) |
+|--------|----------------------------------------------|----------------------------------------------|
+| FLASH | bank 1, `0x08000000` | bank 2, `0x08100000` (boot address BOOT_CM4_ADD0) |
+| RAM | AXI SRAM, `0x24000000`, 512K | SRAM1 + SRAM2 of D2 domain, `0x30000000`, 256K |
+| DTCMRAM / ITCMRAM | 128K / 64K | none (private memory of the Cortex-M7) |
+| RAM_D2 (section `.ram_d2`) | SRAM3, `0x30040000`, 32K when the Cortex-M4 runs too (`CM4` in `TARGET_CORES`), otherwise the whole D2 SRAM | the RAM of the core (section `.ram_d2` placed into RAM) |
+| RAM_D3, BKPSRAM | as above | as above |
+
+Memory shared by the cores (for example a mailbox) is defined by the project linker script.
+
 ## Typical Layout
 
 ```ld
@@ -119,7 +133,10 @@ The linker script defines symbols used in the startup and initialization process
 - `_flash_start`, `_flash_end`: Bounds of the FLASH region (bank 1)
 - `_flash2_start`, `_flash2_end` / `_sflash2`, `_eflash2`: Bounds of the FLASH2 region (bank 2) / `.flash2` section
 
+- `_user_data_start`, `_user_data_length`, `_user_data_end`: Bounds of the `USER_DATA` region (the access window of
+  the Flash module for runtime data; length 0 without `USER_DATA_SIZE`)
 - `_user_data_flash_start`, `_user_data_flash_end`: Bounds of the `.user_data_flash` section in `USER_DATA` region
+  (the objects placed in the section only, not the region bounds)
 
 - `_irqVectorTable_RAM_Start`, `_irqVectorTable_RAM_End`: Bounds of the RAM interrupt vector table
 
@@ -170,8 +187,9 @@ extern uint32_t _bkpsram_end;
 ## 🛠 CMake Integration
 
 1. Set `TARGET_MCU_FULL_NAME` to the STM32H7 device name (generic form, e.g. `STM32H743xI`, or full order code, e.g. `STM32H743ZIT6`).
+   Dual-core devices: optionally set `TARGET_CORE` (`CM7`, `CM4`) - the core of the project, and `TARGET_CORES` - the cores running on the MCU (e.g. `CM7;CM4`); a core the device does not have stops the configuration. `LINKER_CORES` lists the cores of the device, `LINKER_CORE` reports the core of the build.
 2. Optionally set `USER_DATA_SIZE` (in bytes) to reserve a region at the end of FLASH (end of bank 1) for user data. The size must be a multiple of the FLASH sector size (128K on STM32H72x/73x/74x/75x, 8K on STM32H7A3/7B0/7B3/7R/7S), since only whole sectors can be erased.
-3. Include `Linker.cmake` - it configures Cortex-M7 / FPv5-D16 / hard-float compiler flags and generates `Linker.ld` into the binary directory.
+3. Include `Linker.cmake` - it configures the compiler flags of the core (Cortex-M7 / FPv5-D16 or Cortex-M4 / FPv4-SP-D16, hard-float; `CORE_CM7` / `CORE_CM4` on dual-core devices) and generates `Linker.ld` into the binary directory.
 4. Pass the generated script (`LINKER_SCRIPT` cache variable) to the linker with `-T`.
 
 ---
